@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -37,7 +37,7 @@ jobs:
           uv sync --group dev --group test
 
       - name: Run prek
-        if: matrix.python-version == '3.14'
+        if: matrix.python-version == '3.15'
         run: |
           uv run prek run --all-files
 
