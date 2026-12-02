@@ -4,6 +4,7 @@ import pytest
 from plothist.comparison import (
     _check_binning_consistency,
     _check_uncertainty_type,
+    _is_unweighted,
     get_asymmetrical_uncertainties,
     get_comparison,
 )
@@ -45,3 +46,9 @@ def test_invalid_comparison_type():
     h2 = bh.Histogram(bh.axis.Regular(10, 0, 1))
     with pytest.raises(ValueError, match=r"invalid not available as a comparison"):
         get_comparison(h1, h2, comparison="invalid")
+
+
+def test_is_unweighted_unknown_variances():
+    h = bh.Histogram(bh.axis.Regular(5, 0, 5))
+    h.fill([1, 2], weight=2)
+    assert not _is_unweighted(h)

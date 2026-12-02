@@ -91,7 +91,7 @@ def simple_efficiency_uncertainty(total, sample) -> float:
     Calculate the uncertainty of the efficiency of a sample, derived from the Binomial Statistics.
     """
     efficiency = sample / total
-    return np.sqrt(efficiency * (1 - efficiency) / total)
+    return float(np.sqrt(efficiency * (1 - efficiency) / total))
 
 
 def test_efficiency_simple_values() -> None:
