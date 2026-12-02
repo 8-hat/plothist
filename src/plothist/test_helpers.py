@@ -7,7 +7,7 @@ from typing import Any
 import matplotlib.figure
 
 
-def run_script_and_get_object(script_path_str: str, name: str) -> Any | None:
+def run_script_and_get_object(script_path_str: str | Path, name: str) -> Any:
     """
     Runs a Python script from a given file path, temporarily disables saving of matplotlib figures
     to suppress file output, and retrieves a variable from the script's global namespace by name.
@@ -16,7 +16,7 @@ def run_script_and_get_object(script_path_str: str, name: str) -> Any | None:
     Typically used with name="fig" to get the figure object created in the script.
 
     Parameters:
-        script_path_str (str): Path to the Python script file to execute.
+        script_path_str (str | Path): Path to the Python script file to execute.
         name (str): Name of the variable in the script's global namespace to retrieve.
 
     Returns:

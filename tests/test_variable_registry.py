@@ -69,7 +69,9 @@ def test_variable_registry_info() -> None:
 
     # The registry is not overwritten by the custom_dict as reset=False
     create_variable_registry(
-        variable_keys, path=registry_path, custom_dict={"name": key, "text": "test"}
+        variable_keys,
+        path=registry_path,
+        custom_dict={"name": variable_keys[-1], "text": "test"},
     )
 
     for key in variable_keys:

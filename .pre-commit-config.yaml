@@ -2,6 +2,7 @@ ci:
   autoupdate_commit_msg: "chore: update pre-commit hooks"
   autofix_commit_msg: "style: pre-commit fixes"
   autoupdate_schedule: monthly
+  skip: [ty]
 
 repos:
   - repo: https://github.com/adamchainz/blacken-docs
@@ -49,14 +50,11 @@ repos:
       - id: check-github-workflows
         args: ["--verbose"]
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.0.0
     hooks:
-      - id: mypy
-        files: src
-        additional_dependencies:
-          - types-requests
-          - types-pyyaml
+      - id: ty
+        args: ["--all-groups"]
 
   - repo: https://github.com/pre-commit/pygrep-hooks
     rev: v1.10.0

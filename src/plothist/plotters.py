@@ -5,7 +5,7 @@ Collection of functions to plot histograms
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import boost_histogram as bh
@@ -19,7 +19,12 @@ from plothist.comparison import (
     get_asymmetrical_uncertainties,
     get_comparison,
 )
-from plothist.histogramming import _check_counting_histogram, _make_hist_from_function
+from plothist.histogramming import (
+    _check_counting_histogram,
+    _get_variances,
+    _make_hist_from_function,
+    _sum_histograms,
+)
 from plothist.plothist_style import set_fitting_ylabel_fontsize
 
 
@@ -129,7 +134,7 @@ def plot_2d_hist(
     pcolormesh_kwargs : dict[str, Any] | None, optional
         Additional keyword arguments forwarded to ax.pcolormesh(). Default is None.
     colorbar_kwargs : dict[str, Any] | None, optional
-        Additional keyword arguments forwarded to ax.get_figure().colorbar(). Default is None.
+        Additional keyword arguments forwarded to fig.colorbar(). Default is None.
     square_ax : bool, optional
         Whether to make the main ax square. Default is True.
     """
@@ -155,7 +160,7 @@ def plot_2d_hist(
         fig.subplots_adjust(wspace=0, hspace=0)
 
     im = ax.pcolormesh(*hist.axes.edges.T, hist.values().T, **pcolormesh_kwargs)
-    ax.get_figure().colorbar(im, cax=ax_colorbar, **colorbar_kwargs)
+    fig.colorbar(im, cax=ax_colorbar, **colorbar_kwargs)
 
     return fig, ax, ax_colorbar
 
@@ -241,11 +246,11 @@ def plot_function(
 
 def plot_2d_hist_with_projections(
     hist: bh.Histogram,
-    xlabel: str | None = None,
-    ylabel: str | None = None,
-    ylabel_x_projection: str | None = None,
-    xlabel_y_projection: str | None = None,
-    colorbar_label: str | None = None,
+    xlabel: str = "",
+    ylabel: str = "",
+    ylabel_x_projection: str = "",
+    xlabel_y_projection: str = "",
+    colorbar_label: str = "",
     offset_x_labels: bool = False,
     pcolormesh_kwargs: dict[str, Any] | None = None,
     colorbar_kwargs: dict[str, Any] | None = None,
@@ -259,16 +264,16 @@ def plot_2d_hist_with_projections(
     ----------
     hist : bh.Histogram
         The 2D histogram to plot.
-    xlabel : str | None, optional
-        Label for the x axis. Default is None.
-    ylabel : str | None, optional
-        Label for the y axis. Default is None.
-    ylabel_x_projection : str | None, optional
-        Label for the y axis of the x projection. Default is None.
-    xlabel_y_projection : str | None, optional
-        Label for the x axis of the y projection. Default is None.
-    colorbar_label : str | None, optional
-        Label for the colorbar. Default is None.
+    xlabel : str, optional
+        Label for the x axis. Default is "".
+    ylabel : str, optional
+        Label for the y axis. Default is "".
+    ylabel_x_projection : str, optional
+        Label for the y axis of the x projection. Default is "".
+    xlabel_y_projection : str, optional
+        Label for the x axis of the y projection. Default is "".
+    colorbar_label : str, optional
+        Label for the colorbar. Default is "".
     offset_x_labels : bool, optional
         Whether to offset the x labels to avoid overlapping with the exponent label (i.e. "10^X") of the axis. Default is False.
     pcolormesh_kwargs : dict[str, Any] | None, optional
@@ -326,7 +331,7 @@ def plot_2d_hist_with_projections(
 
     gs = axs[0, 0].get_gridspec()
 
-    ax_2d = axs[2, 0]
+    ax_2d: plt.Axes = axs[2, 0]
     ax_x_projection = fig.add_subplot(gs[0:2, 0:1])
     ax_y_projection = fig.add_subplot(gs[-1, 1:])
     ax_colorbar = fig.add_subplot(gs[0:2, 1])
@@ -340,9 +345,17 @@ def plot_2d_hist_with_projections(
         colorbar_kwargs=colorbar_kwargs,
         square_ax=False,
     )
-    plot_hist(hist[:, :: bh.sum], ax=ax_x_projection, **plot_hist_kwargs)
+
+    x_projection = hist[:, :: bh.sum]
+    y_projection = hist[:: bh.sum, :]
+
+    assert isinstance(x_projection, bh.Histogram)
+    assert isinstance(y_projection, bh.Histogram)
+
+    plot_hist(x_projection, ax=ax_x_projection, **plot_hist_kwargs)
+
     plot_hist(
-        hist[:: bh.sum, :],
+        y_projection,
         ax=ax_y_projection,
         orientation="horizontal",
         **plot_hist_kwargs,
@@ -409,7 +422,7 @@ def plot_error_hist(
         hist *= 1 / (hist.values() * hist.axes[0].widths).sum()
 
     if uncertainty_type == "symmetrical":
-        kwargs.setdefault("yerr", np.sqrt(hist.variances()))
+        kwargs.setdefault("yerr", np.sqrt(_get_variances(hist)))
     else:
         uncertainties_low, uncertainties_high = get_asymmetrical_uncertainties(
             hist, uncertainty_type
@@ -440,7 +453,7 @@ def plot_hist_uncertainties(hist: bh.Histogram, ax: plt.Axes, **kwargs) -> None:
     """
     _check_counting_histogram(hist)
 
-    uncertainty = np.sqrt(hist.variances())
+    uncertainty = np.sqrt(_get_variances(hist))
 
     kwargs.setdefault("edgecolor", "dimgrey")
     kwargs.setdefault("hatch", "////")
@@ -459,8 +472,8 @@ def plot_hist_uncertainties(hist: bh.Histogram, ax: plt.Axes, **kwargs) -> None:
 def plot_two_hist_comparison(
     h1: bh.Histogram,
     h2: bh.Histogram,
-    xlabel: str | None = None,
-    ylabel: str | None = None,
+    xlabel: str = "",
+    ylabel: str = "",
     h1_label: str = "h1",
     h2_label: str = "h2",
     fig: plt.Figure | None = None,
@@ -477,10 +490,10 @@ def plot_two_hist_comparison(
         The first histogram to compare.
     h2 : bh.Histogram
         The second histogram to compare.
-    xlabel : str | None, optional
-        The label for the x-axis. Default is None.
-    ylabel : str | None, optional
-        The label for the y-axis. Default is None.
+    xlabel : str, optional
+        The label for the x-axis. Default is "".
+    ylabel : str, optional
+        The label for the y-axis. Default is "".
     h1_label : str, optional
         The label for the first histogram. Default is "h1".
     h2_label : str, optional
@@ -548,7 +561,7 @@ def plot_comparison(
     h1: bh.Histogram,
     h2: bh.Histogram,
     ax: plt.Axes,
-    xlabel: str | None = None,
+    xlabel: str = "",
     h1_label: str = "h1",
     h2_label: str = "h2",
     comparison: str = "ratio",
@@ -568,8 +581,8 @@ def plot_comparison(
         The second histogram for comparison.
     ax : matplotlib.axes.Axes
         The axes to plot the comparison.
-    xlabel : str | None, optional
-        The label for the x-axis. Default is None.
+    xlabel : str, optional
+        The label for the x-axis. Default is "".
     h1_label : str, optional
         The label for the first histogram. Default is "h1".
     h2_label : str, optional
@@ -646,7 +659,7 @@ def plot_comparison(
             with np.errstate(divide="ignore", invalid="ignore"):
                 h2_scaled_uncertainties = np.where(
                     h2.values() != 0,
-                    np.sqrt(h2.variances()) / h2.values(),
+                    np.sqrt(_get_variances(h2)) / h2.values(),
                     np.nan,
                 )
             ax.bar(
@@ -768,48 +781,59 @@ def _get_math_text(text: str) -> str:
     """
     match = re.search(r"\$(.*?)\$", text)
     if match:
-        return match.group(1)
+        return str(match.group(1))
     return text
 
 
-def _get_model_type(components: list[bh.Histogram | Callable[[Any], Any]]) -> str:
+def _split_model_components(
+    components: Sequence[bh.Histogram | Callable[[np.ndarray], np.ndarray]],
+) -> tuple[list[bh.Histogram], list[Callable[[np.ndarray], np.ndarray]]]:
     """
     Check that all components of a model are either all histograms or all functions
-    and return the type of the model components.
+    and split them into a list of histograms and a list of functions.
 
     Parameters
     ----------
-    components : list
+    components : Sequence[bh.Histogram | Callable[[np.ndarray], np.ndarray]]
         The list of model components.
 
     Returns
     -------
-    str
-        The type of the model components ("histograms" or "functions").
+    hist_components : list[bh.Histogram]
+        The histogram components (empty if the model is made of functions).
+    func_components : list[Callable[[np.ndarray], np.ndarray]]
+        The function components (empty if the model is made of histograms).
 
     Raises
     ------
     ValueError
         If the model components are not all histograms or all functions.
     """
-    if all(isinstance(x, bh.Histogram) for x in components):
-        return "histograms"
-    if all(callable(x) for x in components):
-        return "functions"
-    raise ValueError("All model components must be either histograms or functions.")
+    if not (
+        all(isinstance(x, bh.Histogram) for x in components)
+        or all(callable(x) for x in components)
+    ):
+        raise ValueError("All model components must be either histograms or functions.")
+    hist_components = [x for x in components if isinstance(x, bh.Histogram)]
+    func_components = [x for x in components if not isinstance(x, bh.Histogram)]
+    return hist_components, func_components
 
 
 def plot_model(
-    stacked_components: list[bh.Histogram] | None = None,
+    stacked_components: (
+        list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None
+    ) = None,
     stacked_labels: list[str] | None = None,
     stacked_colors: list[str] | list[tuple[float, float, float]] | None = None,
-    unstacked_components: list[bh.Histogram] | None = None,
+    unstacked_components: (
+        list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None
+    ) = None,
     unstacked_labels: list[str] | list[None] | None = None,
     unstacked_colors: (
         list[str] | list[tuple[float, float, float]] | list[None] | None
     ) = None,
-    xlabel: str | None = None,
-    ylabel: str | None = None,
+    xlabel: str = "",
+    ylabel: str = "",
     stacked_kwargs: dict[str, Any] | None = None,
     unstacked_kwargs_list: list[dict[str, Any]] | None = None,
     model_sum_kwargs: dict[str, Any] | None = None,
@@ -820,26 +844,28 @@ def plot_model(
     ax: plt.Axes | None = None,
 ) -> tuple[plt.Figure, plt.Axes]:
     """
-    Plot model made of a collection of histograms.
+    Plot a model made of a collection of histograms or functions.
+
+    All the model components, stacked and unstacked, must be of the same kind: either all histograms or all functions.
 
     Parameters
     ----------
-    stacked_components : list[bh.Histogram] | None, optional
-        The list of histograms to be stacked composing the model. Default is None.
+    stacked_components : list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None, optional
+        The list of histograms or functions to be stacked composing the model. Default is None.
     stacked_labels : list[str] | None, optional
-        The labels of the model stacked components. Default is None.
+        The labels of the model stacked components. If None, the components are not shown in the legend. Default is None.
     stacked_colors : list[str] | None, optional
         The colors of the model stacked components. Default is None.
-    unstacked_components : list[bh.Histogram] | None, optional
-        The list of histograms not to be stacked composing the model. Default is None.
+    unstacked_components : list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None, optional
+        The list of histograms or functions not to be stacked composing the model. Default is None.
     unstacked_labels : list[str] | list[None] | None, optional
-        The labels of the model unstacked components. Default is None.
+        The labels of the model unstacked components. If None, the components are not shown in the legend. Default is None.
     unstacked_colors : list[str] | list[tuple[float, float, float]] | list[None] | None, optional
         The colors of the model unstacked components. Default is None.
-    xlabel : str | None, optional
-        The label for the x-axis. Default is None.
-    ylabel : str | None, optional
-        The label for the y-axis. Default is None.
+    xlabel : str, optional
+        The label for the x-axis. Default is "".
+    ylabel : str, optional
+        The label for the y-axis. Default is "".
     stacked_kwargs : dict[str, Any] | None, optional
         The keyword arguments used when plotting the stacked components in plot_hist() or plot_function(), one of which is called only once. Default is None.
     unstacked_kwargs_list : list[dict[str, Any]] | None, optional
@@ -889,12 +915,14 @@ def plot_model(
     if len(components) == 0:
         raise ValueError("Need to provide at least one model component.")
 
-    model_type = _get_model_type(components)
+    hist_components, func_components = _split_model_components(components)
+    stacked_hists, stacked_funcs = _split_model_components(stacked_components)
+    model_type = "histograms" if hist_components else "functions"
 
     if model_type == "histograms":
-        for component in components:
+        for component in hist_components:
             _check_counting_histogram(component)
-        _check_binning_consistency(components)
+        _check_binning_consistency(hist_components)
 
     if fig is None and ax is None:
         fig, ax = plt.subplots()
@@ -902,7 +930,10 @@ def plot_model(
         raise ValueError("Need to provide both fig and ax (or none).")
 
     if model_type == "histograms":
-        xlim = (components[0].axes[0].edges[0], components[0].axes[0].edges[-1])
+        xlim = (
+            hist_components[0].axes[0].edges[0],
+            hist_components[0].axes[0].edges[-1],
+        )
     else:
         if function_range is None:
             raise ValueError(
@@ -917,7 +948,7 @@ def plot_model(
         if model_type == "histograms":
             stacked_kwargs.setdefault("histtype", "stepfilled")
             plot_hist(
-                stacked_components,
+                stacked_hists,
                 ax=ax,
                 stacked=True,
                 color=stacked_colors,
@@ -926,11 +957,13 @@ def plot_model(
             )
             if model_uncertainty and len(unstacked_components) == 0:
                 plot_hist_uncertainties(
-                    sum(stacked_components), ax=ax, label=model_uncertainty_label
+                    _sum_histograms(stacked_hists),
+                    ax=ax,
+                    label=model_uncertainty_label,
                 )
         else:
             plot_function(
-                stacked_components,
+                stacked_funcs,
                 ax=ax,
                 stacked=True,
                 colors=stacked_colors,
@@ -954,7 +987,7 @@ def plot_model(
             unstacked_kwargs_list,
             strict=True,
         ):
-            if model_type == "histograms":
+            if isinstance(component, bh.Histogram):
                 unstacked_kwargs.setdefault("histtype", "step")
                 plot_hist(
                     component,
@@ -979,7 +1012,7 @@ def plot_model(
             len(unstacked_components) > 1 or len(stacked_components) > 0
         ):
             if model_type == "histograms":
-                components_sum = sum(components)
+                components_sum = _sum_histograms(hist_components)
                 plot_hist(
                     components_sum,
                     ax=ax,
@@ -993,7 +1026,7 @@ def plot_model(
             else:
 
                 def sum_function(x):
-                    return sum(f(x) for f in components)
+                    return sum(f(x) for f in func_components)
 
                 plot_function(
                     sum_function,
@@ -1008,7 +1041,9 @@ def plot_model(
             and model_type == "histograms"
         ):
             plot_hist_uncertainties(
-                sum(components), ax=ax, label=model_uncertainty_label
+                _sum_histograms(hist_components),
+                ax=ax,
+                label=model_uncertainty_label,
             )
 
     ax.set_xlim(xlim)
@@ -1022,14 +1057,18 @@ def plot_model(
 
 def plot_data_model_comparison(
     data_hist: bh.Histogram,
-    stacked_components: list[bh.Histogram] | None = None,
+    stacked_components: (
+        list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None
+    ) = None,
     stacked_labels: list[str] | None = None,
     stacked_colors: list[str] | list[tuple[float, float, float]] | None = None,
-    unstacked_components: list[bh.Histogram] | None = None,
+    unstacked_components: (
+        list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None
+    ) = None,
     unstacked_labels: list[str] | None = None,
     unstacked_colors: list[str] | list[tuple[float, float, float]] | None = None,
-    xlabel: str | None = None,
-    ylabel: str | None = None,
+    xlabel: str = "",
+    ylabel: str = "",
     data_label: str = "Data",
     stacked_kwargs: dict[str, Any] | None = None,
     unstacked_kwargs_list: list[dict[str, Any]] | None = None,
@@ -1046,26 +1085,28 @@ def plot_data_model_comparison(
     """
     Compare data to model. The data uncertainties are computed using the Poisson confidence interval.
 
+    All the model components, stacked and unstacked, must be of the same kind: either all histograms or all functions.
+
     Parameters
     ----------
     data_hist : bh.Histogram
         The histogram for the data.
-    stacked_components : list[bh.Histogram] | None, optional
-        The list of histograms to be stacked composing the model. Default is None.
+    stacked_components : list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None, optional
+        The list of histograms or functions to be stacked composing the model. Default is None.
     stacked_labels : list[str] | None, optional
-        The labels of the model stacked components. Default is None.
+        The labels of the model stacked components. If None, the components are not shown in the legend. Default is None.
     stacked_colors : list[str] | None, optional
         The colors of the model stacked components. Default is None.
-    unstacked_components : list[bh.Histogram] | None, optional
-        The list of histograms not to be stacked composing the model. Default is None.
+    unstacked_components : list[bh.Histogram] | list[Callable[[np.ndarray], np.ndarray]] | None, optional
+        The list of histograms or functions not to be stacked composing the model. Default is None.
     unstacked_labels : list[str] | None, optional
-        The labels of the model unstacked components. Default is None.
+        The labels of the model unstacked components. If None, the components are not shown in the legend. Default is None.
     unstacked_colors : list[str] | None, optional
         The colors of the model unstacked components. Default is None.
-    xlabel : str | None, optional
-        The label for the x-axis. Default is None.
-    ylabel : str | None, optional
-        The label for the y-axis. Default is None.
+    xlabel : str, optional
+        The label for the x-axis. Default is "".
+    ylabel : str, optional
+        The label for the y-axis. Default is "".
     data_label : str, optional
         The label for the data. Default is "Data".
     stacked_kwargs : dict[str, Any] | None, optional
@@ -1134,11 +1175,12 @@ def plot_data_model_comparison(
     if len(model_components) == 0:
         raise ValueError("Need to provide at least one model component.")
 
-    model_type = _get_model_type(model_components)
+    hist_components, func_components = _split_model_components(model_components)
+    model_type = "histograms" if hist_components else "functions"
 
     if model_type == "histograms":
-        _check_binning_consistency([*model_components, data_hist])
-        for component in [*model_components, data_hist]:
+        _check_binning_consistency([*hist_components, data_hist])
+        for component in [*hist_components, data_hist]:
             _check_counting_histogram(component)
 
     if fig is None and ax_main is None and ax_comparison is None:
@@ -1193,7 +1235,7 @@ def plot_data_model_comparison(
         _ = ax_main.xaxis.set_ticklabels([])
 
     if model_type == "histograms":
-        model_hist = sum(model_components)
+        model_hist = _sum_histograms(hist_components)
         if not model_uncertainty:
             model_hist[:] = np.c_[
                 model_hist.values(), np.zeros_like(model_hist.values())
@@ -1201,7 +1243,7 @@ def plot_data_model_comparison(
     else:
 
         def sum_components(x):
-            return sum(f(x) for f in model_components)
+            return sum(f(x) for f in func_components)
 
         model_hist = _make_hist_from_function(sum_components, data_hist)
 
@@ -1225,7 +1267,7 @@ def plot_data_model_comparison(
     )
 
     ylabel_fontsize = set_fitting_ylabel_fontsize(ax_main)
-    ax_comparison.get_yaxis().get_label().set_size(ylabel_fontsize)
+    ax_comparison.get_yaxis().get_label().set_fontsize(ylabel_fontsize)
 
     fig.align_ylabels()
 

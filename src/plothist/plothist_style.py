@@ -108,7 +108,8 @@ def cubehelix_palette(
         "blue": f(1.97294, 0.0),
     }
 
-    cmap = mpl.colors.LinearSegmentedColormap("cubehelix", cdict)
+    # matplotlib supports callables in segmentdata, but its type stubs do not
+    cmap = mpl.colors.LinearSegmentedColormap("cubehelix", cdict)  # ty: ignore[invalid-argument-type]
 
     x = np.linspace(lightest, darkest, int(ncolors))
     pal = cmap(x)[:, :3].tolist()
@@ -209,7 +210,7 @@ def set_fitting_ylabel_fontsize(ax: plt.Axes) -> float:
             msg = "Only a y-label with a negative font size would fit on the y-axis."
             raise ValueError(msg)
 
-        ax.get_yaxis().get_label().set_size(ylabel_fontsize)
+        ax.get_yaxis().get_label().set_fontsize(ylabel_fontsize)
 
         current_extent = (
             ax.yaxis.get_label()

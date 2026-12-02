@@ -84,6 +84,7 @@ def test_add_text_white_background():
     # Assert that the text has a white background box set
     text_obj = ax.texts[0]
     bbox = text_obj.get_bbox_patch()
+    assert bbox is not None
     assert bbox.get_facecolor()[:3] == (1.0, 1.0, 1.0)
 
     plt.close(fig)
@@ -116,10 +117,11 @@ def test_plot_reordered_legend_valid_and_invalid():
 
     # Check that the legend is reordered correctly
     legend = ax.get_legend()
+    assert legend is not None
     assert legend.get_texts()[0].get_text() == "B"
     assert legend.get_texts()[1].get_text() == "A"
     # Check that the legend location is set correctly
-    assert legend._loc == 2  # 'upper left' corresponds to loc=2
+    assert legend._loc == 2  # ty: ignore[missing-attribute]  # 'upper left' corresponds to loc=2
 
     # Invalid call: duplicate and missing index
     with pytest.raises(

@@ -4,7 +4,7 @@ import boost_histogram as bh
 import numpy as np
 from scipy import stats
 
-from plothist.histogramming import _check_counting_histogram
+from plothist.histogramming import _check_counting_histogram, _get_variances
 
 
 def _check_uncertainty_type(uncertainty_type: str) -> None:
@@ -49,7 +49,10 @@ def _is_unweighted(hist: bh.Histogram) -> bool:
     bool
         True if the histogram is unweighted, False otherwise.
     """
-    return bool(np.allclose(hist.variances(), hist.values(), equal_nan=True))
+    variances = hist.variances()
+    return variances is not None and bool(
+        np.allclose(variances, hist.values(), equal_nan=True)
+    )
 
 
 def get_asymmetrical_uncertainties(
@@ -175,8 +178,8 @@ def get_ratio_variances(h1: bh.Histogram, h2: bh.Histogram) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.where(
             h2.values() != 0,
-            h1.variances() / h2.values() ** 2
-            + h2.variances() * h1.values() ** 2 / h2.values() ** 4,
+            _get_variances(h1) / h2.values() ** 2
+            + _get_variances(h2) * h1.values() ** 2 / h2.values() ** 4,
             np.nan,
         )
 
@@ -224,9 +227,10 @@ def get_pull(
         h1 = h1.copy()
         h1[:] = np.c_[h1.values(), h1_variances]
 
+    variances_sum = _get_variances(h1) + _get_variances(h2)
     pull_values = np.where(
-        h1.variances() + h2.variances() != 0,
-        (h1.values() - h2.values()) / np.sqrt(h1.variances() + h2.variances()),
+        variances_sum != 0,
+        (h1.values() - h2.values()) / np.sqrt(variances_sum),
         np.nan,
     )
     pull_uncertainties_low = np.ones_like(pull_values)
@@ -277,10 +281,14 @@ def get_difference(
             h1, h1_uncertainty_type
         )
 
-        difference_uncertainties_low = np.sqrt(uncertainties_low**2 + h2.variances())
-        difference_uncertainties_high = np.sqrt(uncertainties_high**2 + h2.variances())
+        difference_uncertainties_low = np.sqrt(
+            uncertainties_low**2 + _get_variances(h2)
+        )
+        difference_uncertainties_high = np.sqrt(
+            uncertainties_high**2 + _get_variances(h2)
+        )
     else:
-        difference_uncertainties_low = np.sqrt(h1.variances() + h2.variances())
+        difference_uncertainties_low = np.sqrt(_get_variances(h1) + _get_variances(h2))
         difference_uncertainties_high = difference_uncertainties_low
 
     return (
@@ -432,13 +440,14 @@ def get_ratio(
 
     ratio_values = np.where(h2.values() != 0, h1.values() / h2.values(), np.nan)
 
+    if ratio_uncertainty_type not in ["uncorrelated", "split"]:
+        raise ValueError("ratio_uncertainty_type not in ['uncorrelated', 'split'].")
+
     if "asymmetrical" in h1_uncertainty_type:
         uncertainties_low, uncertainties_high = get_asymmetrical_uncertainties(
             h1, h1_uncertainty_type
         )
-
-    if ratio_uncertainty_type == "uncorrelated":
-        if "asymmetrical" in h1_uncertainty_type:
+        if ratio_uncertainty_type == "uncorrelated":
             h1_high = h1.copy()
             h1_high[:] = np.c_[h1_high.values(), uncertainties_high**2]
             h1_low = h1.copy()
@@ -446,22 +455,19 @@ def get_ratio(
             ratio_uncertainties_low = np.sqrt(get_ratio_variances(h1_low, h2))
             ratio_uncertainties_high = np.sqrt(get_ratio_variances(h1_high, h2))
         else:
-            ratio_uncertainties_low = np.sqrt(get_ratio_variances(h1, h2))
-            ratio_uncertainties_high = ratio_uncertainties_low
-    elif ratio_uncertainty_type == "split":
-        if "asymmetrical" in h1_uncertainty_type:
             ratio_uncertainties_low = uncertainties_low / h2.values()
             ratio_uncertainties_high = uncertainties_high / h2.values()
-        else:
-            h1_scaled_uncertainties = np.where(
-                h2.values() != 0,
-                np.sqrt(h1.variances()) / h2.values(),
-                np.nan,
-            )
-            ratio_uncertainties_low = h1_scaled_uncertainties
-            ratio_uncertainties_high = ratio_uncertainties_low
+    elif ratio_uncertainty_type == "uncorrelated":
+        ratio_uncertainties_low = np.sqrt(get_ratio_variances(h1, h2))
+        ratio_uncertainties_high = ratio_uncertainties_low
     else:
-        raise ValueError("ratio_uncertainty_type not in ['uncorrelated', 'split'].")
+        h1_scaled_uncertainties = np.where(
+            h2.values() != 0,
+            np.sqrt(_get_variances(h1)) / h2.values(),
+            np.nan,
+        )
+        ratio_uncertainties_low = h1_scaled_uncertainties
+        ratio_uncertainties_high = ratio_uncertainties_low
 
     return (
         ratio_values,

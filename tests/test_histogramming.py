@@ -9,6 +9,7 @@ import pytest
 from plothist import create_axis, make_2d_hist, make_hist
 from plothist.histogramming import (
     _check_counting_histogram,
+    _get_variances,
     _make_hist_from_function,
     flatten_2d_hist,
 )
@@ -21,10 +22,12 @@ def test_make_hist() -> None:
     h = make_hist(data=[0, 1, 2, 3, 4], bins=5, range=(0, 5))
     assert isinstance(h, bh.Histogram)
     assert isinstance(h.axes[0], bh.axis.Regular)
-    assert h.sum().value == 5
-    assert h.sum().variance == 5
-    assert h[0].value == 1
-    assert h[-1].value == 1
+    h_sum = h.sum()
+    assert isinstance(h_sum, bh.accumulators.WeightedSum)
+    assert h_sum.value == 5
+    assert h_sum.variance == 5
+    assert h.values()[0] == 1
+    assert h.values()[-1] == 1
 
 
 def test_upper_edge_inclusive() -> None:
@@ -223,7 +226,9 @@ def test_make_hist_with_empty_data() -> None:
     """
     h = make_hist(data=None, bins=5, range=(0, 5))
     assert h.values().sum() == 0
-    assert h.variances().sum() == 0
+    variances = h.variances()
+    assert variances is not None
+    assert variances.sum() == 0
 
 
 def test_make_2d_hist_with_empty_data() -> None:
@@ -239,7 +244,7 @@ def test_make_make_2d_hist_with_invalid_data_dimensions() -> None:
     Test make_hist() with invalid data dimensions.
     """
     with pytest.raises(ValueError, match=r"data should have two components, x and y"):
-        make_2d_hist(data=[1, 2, 3], bins=5, range=(0, 5))
+        make_2d_hist(data=[1, 2, 3], bins=5, range=(0, 5))  # ty: ignore[invalid-argument-type]
 
 
 def test_make_2d_hist_with_different_x_y_lengths() -> None:
@@ -340,3 +345,23 @@ def test_create_axis_range_list_vs_ndarray() -> None:
     axis_min_max_array = create_axis(10, range=("min", "max"), data=data_array)
 
     assert np.array_equal(axis_min_max_list.edges, axis_min_max_array.edges)
+
+
+def test_create_axis_tuple_bins() -> None:
+    """
+    Test that create_axis() treats a tuple of bin edges as variable bins.
+    """
+    axis = create_axis((0, 1, 3))
+    assert isinstance(axis, bh.axis.Variable)
+    assert np.array_equal(axis.edges, [0, 1, 3])
+
+
+def test_get_variances_unknown() -> None:
+    """
+    Test that _get_variances() raises when the variances are unknown,
+    i.e. when a histogram without weighted storage is filled with weights.
+    """
+    h = bh.Histogram(bh.axis.Regular(5, 0, 5))
+    h.fill([1, 2], weight=2)
+    with pytest.raises(ValueError, match=r"The histogram variances are unknown."):
+        _get_variances(h)
