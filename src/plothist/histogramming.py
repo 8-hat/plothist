@@ -17,9 +17,9 @@ warnings.filterwarnings("always", category=RangeWarning)
 
 
 def create_axis(
-    bins: int | list[float] | np.ndarray,
+    bins: int | Sequence[float] | np.ndarray,
     range: tuple[float | str, float | str] | None = None,
-    data: list[float] | np.ndarray | None = None,
+    data: Sequence[float] | np.ndarray | None = None,
     overflow: bool = False,
     underflow: bool = False,
 ) -> bh.axis.Regular | bh.axis.Variable:
@@ -59,16 +59,14 @@ def create_axis(
     if data is None:
         data = np.array([])
 
-    is_variable_bins = isinstance(bins, (list, np.ndarray))
-
-    if is_variable_bins:
+    if isinstance(bins, (Sequence, np.ndarray)):
         if range is not None:
             warnings.warn(
                 f"Custom binning -> ignore supplied range ({range}).", stacklevel=2
             )
         return bh.axis.Variable(bins, underflow=underflow, overflow=overflow)
 
-    if isinstance(bins, int) and bins <= 0:
+    if bins <= 0:
         raise ValueError(f"Number of bins must be positive, but got {bins}.")
 
     # Inspired from np.histograms
@@ -104,10 +102,10 @@ def create_axis(
 
 
 def make_hist(
-    data: list[float] | np.ndarray | None = None,
-    bins: int | list[float] | np.ndarray = 50,
+    data: Sequence[float] | np.ndarray | None = None,
+    bins: int | Sequence[float] | np.ndarray = 50,
     range: tuple[float | str, float | str] | None = None,
-    weights: float | list[float] | np.ndarray = 1,
+    weights: float | np.number | Sequence[float] | np.ndarray = 1,
     mute_warning: bool = False,
 ) -> bh.Histogram:
     """
@@ -154,12 +152,12 @@ def make_hist(
 
         # Check what proportion of the data outside of the binning range
         n_data = (
-            len(data) * weights
+            len(data) * np.asarray(weights)
             if np.ndim(weights) == 0
             else np.sum(np.asarray(weights))
         )
 
-        range_coverage = h.sum().value / n_data
+        range_coverage = h.values().sum() / n_data
 
         # Issue a warning if more than 1% of the data is outside of the binning range
         if range_coverage < 0.99 and not mute_warning:
@@ -173,12 +171,12 @@ def make_hist(
 
 
 def make_2d_hist(
-    data: list[np.ndarray] | np.ndarray | None = None,
+    data: Sequence[Sequence[float] | np.ndarray] | np.ndarray | None = None,
     bins: Sequence[int | Sequence[float]] | None = None,
     range: tuple[
         tuple[float | str, float | str] | None, tuple[float | str, float | str] | None
     ] = (None, None),
-    weights: float | list[float] | np.ndarray = 1,
+    weights: float | np.number | Sequence[float] | np.ndarray = 1,
     mute_warning: bool = False,
 ) -> bh.Histogram:
     """
@@ -242,12 +240,12 @@ def make_2d_hist(
 
         # Check what proportion of the data outside of the binning range
         n_data = (
-            len(data[0]) * weights
+            len(data[0]) * np.asarray(weights)
             if np.ndim(weights) == 0
             else np.sum(np.asarray(weights))
         )
 
-        range_coverage = h.sum().value / n_data
+        range_coverage = h.values().sum() / n_data
 
         # Issue a warning if more than 1% of the data is outside of the binning range
         if range_coverage < 0.99 and not mute_warning:
@@ -279,6 +277,50 @@ def _check_counting_histogram(hist: bh.Histogram) -> None:
         raise ValueError(
             f"The histogram must be a counting histogram, but the input histogram has kind {hist.kind}."
         )
+
+
+def _get_variances(hist: bh.Histogram) -> np.ndarray:
+    """
+    Get the variances of a histogram.
+
+    Parameters
+    ----------
+    hist : bh.Histogram
+        The histogram.
+
+    Returns
+    -------
+    np.ndarray
+        The variances of the histogram.
+
+    Raises
+    ------
+    ValueError
+        If the variances of the histogram are unknown, which happens when a histogram without weighted storage is filled with weights.
+    """
+    variances = hist.variances()
+    if variances is None:
+        raise ValueError(
+            "The histogram variances are unknown. Use bh.storage.Weight() to fill a histogram with weights."
+        )
+    return variances
+
+
+def _sum_histograms(hists: list[bh.Histogram]) -> bh.Histogram:
+    """
+    Sum a list of histograms.
+
+    Parameters
+    ----------
+    hists : list[bh.Histogram]
+        The non-empty list of histograms to sum.
+
+    Returns
+    -------
+    bh.Histogram
+        A new histogram containing the sum. The input histograms are not modified.
+    """
+    return sum(hists[1:], start=hists[0].copy())
 
 
 def _make_hist_from_function(
@@ -343,5 +385,5 @@ def flatten_2d_hist(hist: bh.Histogram) -> bh.Histogram:
     flatten_hist = bh.Histogram(
         bh.axis.Regular(n_bins, 0, n_bins), storage=bh.storage.Weight()
     )
-    flatten_hist[:] = np.c_[hist.values().flatten(), hist.variances().flatten()]
+    flatten_hist[:] = np.c_[hist.values().flatten(), _get_variances(hist).flatten()]
     return flatten_hist

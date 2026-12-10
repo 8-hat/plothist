@@ -79,15 +79,27 @@ testpaths = [
   "tests",
 ]
 
-[tool.mypy]
-files = ["src", "tests"]
-python_version = "3.11"
-warn_unused_configs = true
-strict = true
-enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
-warn_unreachable = true
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ty.rules]
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "warn"
+blanket-ignore-comment = "error"
+redundant-condition-strict = "warn"
+
+# Keep the gallery examples readable: boost-histogram and matplotlib type stubs are
+# stricter than what these scripts need (e.g. h.sum().value, integer tick labels).
+[[tool.ty.overrides]]
+include = ["src/plothist/examples/**"]
+
+[tool.ty.overrides.rules]
+missing-union-attribute = "ignore"
+invalid-argument-type = "ignore"
 
 [tool.hatch]
 version.source = "vcs"

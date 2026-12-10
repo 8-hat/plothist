@@ -91,8 +91,10 @@ import matplotlib.pyplot as plt
 
 # Get style file and use it
 
-style_file = resources.files("plothist").joinpath("default_style.mplstyle")
-plt.style.use(style_file)
+with resources.as_file(
+    resources.files("plothist") / "default_style.mplstyle"
+) as style_file:
+    plt.style.use(style_file)
 
 # Install fonts
 

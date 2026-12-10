@@ -18,7 +18,7 @@ from plothist import (
     plot_two_hist_comparison,
     savefig,
 )
-from plothist.plotters import _get_model_type
+from plothist.plotters import _split_model_components
 
 
 def test_create_comparison_figure_figsize_none() -> None:
@@ -148,9 +148,9 @@ def test_savefig_with_custom_size():
     plt.close(fig)
 
 
-def test_get_model_type() -> None:
+def test_split_model_components() -> None:
     """
-    Test the _get_model_type function with different model inputs.
+    Test the _split_model_components function with different model inputs.
     """
 
     def func(x):
@@ -158,15 +158,15 @@ def test_get_model_type() -> None:
 
     hist = make_hist(data=[1, 2, 3], bins=3, range=(0, 3))
 
-    assert _get_model_type([func]) == "functions"
+    assert _split_model_components([func]) == ([], [func])
 
-    assert _get_model_type([hist]) == "histograms"
+    assert _split_model_components([hist]) == ([hist], [])
 
     with pytest.raises(
         ValueError,
         match=r"All model components must be either histograms or functions.",
     ):
-        _get_model_type([func, hist])
+        _split_model_components([func, hist])
 
 
 def test_plot_model_cases() -> None:
